@@ -38,19 +38,6 @@ curl() {
   fi
 }
 
-# az() {
-  # if [[ "$*" == *"-o table" ]]; then
-  #
-  #
-  # elif [[ "$*" == *"-o tsv" ]]; then
-  #   command az "$@" | sed -E 's/\s+/,/g' | sed -e '2d' | tv -c 3 -a -R --force-all-rows --jump-invalid-rows -D -e -l 10
-  # elif [[ "$*" == *"-o json" ]]; then
-  #   command az "$@" | jq .
-  # else
-  #   command az "$@"
-#   fi
-# }
-
 lg() {
   git add .;
   git commit -m "$@"
@@ -61,6 +48,25 @@ azdo() {
   AZURE_CONFIG_DIR="$HOME/.azure-devops" az "$@";
 }
 
+
+# Terraform Init helper function
+tfi() {
+  local env=$1
+  [[ -z $env || $env == (dev|uat|prd) ]] || { print -u2 "tfi: unknown env '$env' (dev|uat|prd)"; return 1 }
+  local creds=~/.terraform.d/credentials.tfrc.json
+  local host exp
+  host=$(jq -r '.credentials | keys[0]' "$creds" 2>/dev/null)
+  exp=$(jq -r '.credentials[].token' "$creds" 2>/dev/null | jwt decode --json - 2>/dev/null | jq -r '.payload.exp')
+  # re-login if token is missing, unparsable, or expires within 60s
+  if [[ -z $exp || $exp == null ]] || (( exp - $(date +%s) < 60 )); then
+    terraform login "${host:-terralist.rwbaird.com}" || return
+  fi
+  if [[ -n $env ]]; then
+    terraform init -backend-config="backend.${env}.conf" -upgrade -reconfigure
+  else
+    terraform init -backend=false -upgrade -reconfigure
+  fi
+}
 
 # nvim leaves a block cursor behind on exit (DECSCUSR has no save/restore).
 # Wrap nvim to restore the blinking-bar cursor right after it exits. Doing it
